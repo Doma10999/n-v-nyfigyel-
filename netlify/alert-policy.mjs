@@ -32,7 +32,7 @@ export function alertsForDevice(device, now) {
     if (Number.isFinite(reading.batteryPercent) && reading.batteryPercent <= 25) {
       const critical = reading.batteryPercent <= 10;
       alerts.push({
-        type: critical ? "battery_critical" : "battery_low", topic: "battery", email: false,
+        type: critical ? "battery_critical" : "battery_low", topic: "battery", email: true,
         cooldown: (critical ? 3 : 12) * HOUR,
         title: critical ? "Kritikus akkumulátorszint" : "Alacsony akkumulátorszint",
         body: `${name} virágtartójának töltöttsége ${Math.round(reading.batteryPercent)}%.`
@@ -53,7 +53,7 @@ export function alertsForDevice(device, now) {
   const measurementDueSince = measurementBaseline + MAX_MEASUREMENT_AGE;
   if (Number.isFinite(measurementBaseline) && measurementBaseline > 0 && measurementDueSince < now) {
     alerts.push({
-      type: "measurement_stale", topic: "stale", email: false, dueSince: measurementDueSince,
+      type: "measurement_stale", topic: "stale", email: true, dueSince: measurementDueSince,
       title: "Rég érkezett mérés",
       body: lastMeasurementAt
         ? `${name} virágtartójától több mint 6 órája nem érkezett mérés. Ellenőrizd a tápellátást és a Wi-Fi-t.`

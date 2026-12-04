@@ -15,7 +15,7 @@ test("dry, battery and air alerts use fresh measurements and separate cooldowns"
   };
   const alerts = alertsForDevice(device, now);
   assert.deepEqual(alerts.map(alert => [alert.type, alert.email, alert.cooldown / hour]), [
-    ["soil_low", true, 6], ["battery_critical", false, 3], ["air_bad", true, 6]
+    ["soil_low", true, 6], ["battery_critical", true, 3], ["air_bad", true, 6]
   ]);
   assert.match(alerts[0].body, /36%/);
   assert.deepEqual(alertsForDevice({ ...device, hidden: true }, now), []);
@@ -23,7 +23,7 @@ test("dry, battery and air alerts use fresh measurements and separate cooldowns"
   const [stale] = alertsForDevice(device, now + 8 * hour);
   assert.equal(stale.type, "measurement_stale");
   assert.equal(stale.dueSince, now + 5 * hour);
-  assert.equal(stale.email, false);
+  assert.equal(stale.email, true);
   assert.deepEqual(alertsForDevice({ reading: { sensorValue: 0 } }, now), []);
 });
 

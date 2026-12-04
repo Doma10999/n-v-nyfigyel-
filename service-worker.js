@@ -1,4 +1,4 @@
-const CACHE_NAME = "novenyfigyelo-cache-v20261204-push";
+const CACHE_NAME = "novenyfigyelo-cache-v20261204-alerts";
 const OFFLINE_URL = "/offline.html";
 const NAVIGATION_TIMEOUT_MS = 4000;
 

@@ -65,6 +65,10 @@ async function sendMail(env, email, alert) {
   if (!response.ok || !(await response.json()).ok) throw new Error("Az e-mail-küldő visszautasította az üzenetet.");
 }
 
+function isDue(alert, lastSent, now) {
+  return alert.dueSince ? lastSent < alert.dueSince : now - lastSent >= alert.cooldown;
+}
+
 function deliveryJobs(env, users, state, now) {
   const jobs = [];
   const pushReady = pushConfigured(env);
@@ -85,7 +89,7 @@ function deliveryJobs(env, users, state, now) {
     for (const [id, device] of Object.entries(user.devices || {})) {
       for (const alert of alertsForDevice(device, now)) {
         const emailAt = state.sent?.[uid]?.[id]?.[alert.type]?.email || 0;
-        if (mailReady && alert.email && device.emailAlerts && user.notificationEmail && now - emailAt >= alert.cooldown) {
+        if (mailReady && alert.email && device.emailAlerts && user.notificationEmail && isDue(alert, emailAt, now)) {
           jobs.push({
             key: `sent/${uid}/${id}/${alert.type}/email`,
             deliver: async () => { await sendMail(env, user.notificationEmail, alert); return "sent"; }
@@ -95,8 +99,7 @@ function deliveryJobs(env, users, state, now) {
 
         for (const { id: subscriptionId, recipient, subscription } of subscriptions) {
           const last = state.pushSent?.[uid]?.[subscriptionId]?.[id]?.[alert.type] || 0;
-          const due = alert.dueSince ? last < alert.dueSince : now - last >= alert.cooldown;
-          if (!due) continue;
+          if (!isDue(alert, last, now)) continue;
           jobs.push({
             key: `pushSent/${recipient}/${id}/${alert.type}`,
             recipient,
@@ -127,7 +130,7 @@ export default async () => {
     ]);
     const jobs = deliveryJobs(env, users, state, now);
     const expired = new Set();
-    let sent = 0;
+    const sent = { email: 0, push: 0 };
     let failed = 0;
     let processed = 0;
     for (let i = 0; i < jobs.length && Date.now() - now < 15000; i += 12) {
@@ -139,7 +142,7 @@ export default async () => {
         const { key, recipient } = batch[index];
         if (outcome.value === "sent") {
           updates[key] = Date.now();
-          sent++;
+          sent[recipient ? "push" : "email"]++;
         } else if (outcome.value === "expired") {
           expired.add(recipient);
           removals.add(recipient);
