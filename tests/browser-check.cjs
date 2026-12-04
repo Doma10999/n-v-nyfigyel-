@@ -96,6 +96,8 @@ async function main() {
   assert.equal((await publishCode(shortCode, firstCode)).status, 201);
   assert.equal((await publishCode(shortCode, firstCode)).status, 200);
   assert.equal((await publishCode(shortCode, secondCode)).status, 409);
+  const { publicKey: pushKey } = require("web-push").generateVAPIDKeys();
+  const pushTests = [];
   let stallAppHome = false;
   const server = createServer(async (request, response) => {
     try {
@@ -111,7 +113,15 @@ async function main() {
         return;
       }
       if (url.pathname === "/.netlify/functions/push-key") {
-        response.writeHead(503).end();
+        response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ key: pushKey }));
+        return;
+      }
+      if (url.pathname === "/.netlify/functions/push-test") {
+        const parts = [];
+        for await (const chunk of request) parts.push(chunk);
+        assert.match(request.headers.authorization, /^Bearer /);
+        pushTests.push(JSON.parse(Buffer.concat(parts)));
+        response.writeHead(204).end();
         return;
       }
       const pages = { "/": "index.html", "/offline": "offline.html", "/email-megerosites": "email-megerosites.html" };
@@ -129,6 +139,30 @@ async function main() {
     args: ["--no-sandbox", "--disable-dev-shm-usage", ...JSON.parse(process.env.CHROMIUM_EXTRA_ARGS || "[]")]
   });
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+  await context.addInitScript(() => {
+    const subscriptionKey = "test-push-subscription";
+    const read = () => JSON.parse(localStorage.getItem(subscriptionKey));
+    const make = ({ endpoint, key }) => ({
+      endpoint,
+      options: { applicationServerKey: Uint8Array.from(key).buffer },
+      toJSON: () => ({ endpoint, keys: { p256dh: "B".repeat(87), auth: "A".repeat(22) } }),
+      unsubscribe: async () => { localStorage.removeItem(subscriptionKey); return true; }
+    });
+    Object.defineProperty(Notification, "permission", { get: () => localStorage.getItem("test-push-permission") || "default" });
+    PushManager.prototype.getSubscription = async function () {
+      const stored = read();
+      return stored ? make(stored) : null;
+    };
+    PushManager.prototype.subscribe = async function ({ applicationServerKey }) {
+      localStorage.setItem("test-push-permission", "granted");
+      const stored = {
+        endpoint: `https://fcm.googleapis.com/fcm/send/${crypto.randomUUID()}`,
+        key: Array.from(applicationServerKey)
+      };
+      localStorage.setItem(subscriptionKey, JSON.stringify(stored));
+      return make(stored);
+    };
+  });
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
@@ -215,6 +249,26 @@ async function main() {
     await closeModal(page, "chartsModal");
 
     await openMenuItem(page, "#notifBellBtn");
+    const pushToggle = page.locator("#pushToggle");
+    const pushTest = page.locator("#pushTest");
+    const pushSubscriptions = `v2/users/${owner}/pushSubscriptions`;
+    await pushToggle.click();
+    await pushTest.click();
+    await page.getByText(/^A tesztet elküldtük/).waitFor();
+    const [pushSubscriptionId] = Object.keys(await admin(pushSubscriptions));
+    assert.deepEqual(pushTests, [{ uid: owner, id: pushSubscriptionId }]);
+    await assertFit(page);
+    await page.evaluate(() => localStorage.removeItem("test-push-subscription"));
+    await page.reload();
+    await page.locator(".device-card").first().waitFor();
+    await openMenuItem(page, "#notifBellBtn");
+    await pushTest.waitFor();
+    const [repairedId] = Object.keys(await admin(pushSubscriptions)).filter(id => id !== pushSubscriptionId);
+    assert.ok(repairedId);
+    await pushToggle.click();
+    await pushTest.waitFor({ state: "hidden" });
+    await page.waitForFunction(() => localStorage.getItem("noveny-v2-push-device") === null);
+    assert.equal(await admin(pushSubscriptions), null);
     await page.locator("#verifyAlertEmail").waitFor();
     await page.locator("#verifyAlertEmail").click();
     await page.getByText(/Megküldtük a megerősítő linket/).waitFor();

@@ -20,8 +20,19 @@ test("dry, battery and air alerts use fresh measurements and separate cooldowns"
   assert.match(alerts[0].body, /36%/);
   assert.deepEqual(alertsForDevice({ ...device, hidden: true }, now), []);
   assert.deepEqual(alertsForDevice({ ...device, plantTypeChangedAt: now, airQuality: { bad: true } }, now).map(x => x.type), ["battery_critical"]);
-  assert.deepEqual(alertsForDevice(device, now + 8 * hour), []);
+  const [stale] = alertsForDevice(device, now + 8 * hour);
+  assert.equal(stale.type, "measurement_stale");
+  assert.equal(stale.dueSince, now + 5 * hour);
+  assert.equal(stale.email, false);
   assert.deepEqual(alertsForDevice({ reading: { sensorValue: 0 } }, now), []);
+});
+
+test("missing and old measurements are reported after six hours", async () => {
+  const { alertsForDevice } = await policy;
+  assert.deepEqual(alertsForDevice({ attachedAt: now - 6 * hour }, now), []);
+  const [stale] = alertsForDevice({ attachedAt: now - 6 * hour - 1 }, now);
+  assert.match(stale.body, /még nem érkezett/);
+  assert.deepEqual(alertsForDevice({ attachedAt: now - 8 * hour, reading: { lastMeasurementAt: now } }, now), []);
 });
 
 test("only supported browser delivery endpoints are accepted", async () => {

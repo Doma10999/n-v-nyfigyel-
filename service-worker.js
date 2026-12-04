@@ -1,4 +1,4 @@
-const CACHE_NAME = "novenyfigyelo-cache-v20261113-wifi";
+const CACHE_NAME = "novenyfigyelo-cache-v20261204-push";
 const OFFLINE_URL = "/offline.html";
 const NAVIGATION_TIMEOUT_MS = 4000;
 
@@ -11,7 +11,7 @@ self.addEventListener("install", (event) => {
         OFFLINE_URL,
         "/manifest.json",
         "/styles.css?v=20261112wifi",
-        "/dashboard.css?v=20261112wifi",
+        "/dashboard.css?v=20261204push",
         "/dashboard.js?v=20261112wifi",
         "/history-chart.js?v=20261110activation",
         "/pwa-icon-192.png",
