@@ -1,5 +1,5 @@
-import webPush from "web-push";
-import { alertsForDevice, validPushEndpoint } from "../alert-policy.mjs";
+import { alertsForDevice } from "../alert-policy.mjs";
+import { alertEnvironment, expiredSubscription, pushConfigured, sendBrowserPush } from "../push-delivery.mjs";
 
 export const config = { schedule: "*/10 * * * *" };
 let token;
@@ -65,84 +65,106 @@ async function sendMail(env, email, alert) {
   if (!response.ok || !(await response.json()).ok) throw new Error("Az e-mail-küldő visszautasította az üzenetet.");
 }
 
-async function sendPush(env, uid, subscriptions, deviceId, alert, now) {
-  const results = await Promise.allSettled(subscriptions.map(async ([id, subscription]) => {
-    if (!validPushEndpoint(subscription.endpoint) || (subscription.expiresAt && subscription.expiresAt < now)) {
-      await database(env, `users/${uid}/pushSubscriptions/${id}`, "DELETE");
-      return false;
-    }
-    try {
-      await webPush.sendNotification(subscription, JSON.stringify({
-        title: alert.title, body: alert.body, type: alert.type,
-        tag: `${alert.type}-${deviceId}`, url: "/", timestamp: now
-      }), {
-        TTL: 1800,
-        timeout: 5500,
-        vapidDetails: {
-          subject: env.NF_VAPID_SUBJECT,
-          publicKey: env.NF_VAPID_PUBLIC_KEY,
-          privateKey: env.NF_VAPID_PRIVATE_KEY
+function deliveryJobs(env, users, state, now) {
+  const jobs = [];
+  const pushReady = pushConfigured(env);
+  const mailReady = env.NF_ALERTS_ENABLED === "true" && env.NF_MAIL_RELAY_URL && env.NF_MAIL_RELAY_SECRET;
+  for (const [uid, user] of Object.entries(users)) {
+    const subscriptions = [];
+    if (pushReady) {
+      for (const [id, subscription] of Object.entries(user.pushSubscriptions || {})) {
+        const recipient = `${uid}/${id}`;
+        if (expiredSubscription(subscription, now)) {
+          jobs.push({ recipient, deliver: () => "expired" });
+        } else {
+          subscriptions.push({ id, recipient, subscription });
         }
-      });
-      return true;
-    } catch (error) {
-      if (error.statusCode === 404 || error.statusCode === 410) {
-        await database(env, `users/${uid}/pushSubscriptions/${id}`, "DELETE");
-        return false;
       }
-      console.warn("Push kézbesítési hiba", error.statusCode || "network");
-      return false;
     }
-  }));
-  return results.some(result => result.status === "fulfilled" && result.value);
+
+    for (const [id, device] of Object.entries(user.devices || {})) {
+      for (const alert of alertsForDevice(device, now)) {
+        const emailAt = state.sent?.[uid]?.[id]?.[alert.type]?.email || 0;
+        if (mailReady && alert.email && device.emailAlerts && user.notificationEmail && now - emailAt >= alert.cooldown) {
+          jobs.push({
+            key: `sent/${uid}/${id}/${alert.type}/email`,
+            deliver: async () => { await sendMail(env, user.notificationEmail, alert); return "sent"; }
+          });
+        }
+        if (user.pushTopics?.[alert.topic] === false) continue;
+
+        for (const { id: subscriptionId, recipient, subscription } of subscriptions) {
+          const last = state.pushSent?.[uid]?.[subscriptionId]?.[id]?.[alert.type] || 0;
+          const due = alert.dueSince ? last < alert.dueSince : now - last >= alert.cooldown;
+          if (!due) continue;
+          jobs.push({
+            key: `pushSent/${recipient}/${id}/${alert.type}`,
+            recipient,
+            deliver: () => sendBrowserPush(env, subscription, {
+              title: alert.title, body: alert.body, type: alert.type, tag: `${alert.type}-${id}`
+            }, now)
+          });
+        }
+      }
+    }
+  }
+  return jobs;
 }
 
 export default async () => {
-  const names = [
-    "NF_ALERTS_ENABLED", "NF_FIREBASE_DATABASE_URL", "NF_FIREBASE_API_KEY", "NF_ALERT_USER",
-    "NF_ALERT_PASSWORD", "NF_VAPID_SUBJECT", "NF_VAPID_PUBLIC_KEY", "NF_VAPID_PRIVATE_KEY",
-    "NF_MAIL_RELAY_URL", "NF_MAIL_RELAY_SECRET"
-  ];
-  const env = Object.fromEntries(names.map(name => [name, Netlify.env.get(name)]));
-  if (env.NF_ALERTS_ENABLED !== "true") return new Response(null, { status: 204 });
+  const env = alertEnvironment();
+  if (env.NF_ALERTS_ENABLED !== "true" && env.NF_PUSH_ENABLED !== "true") return new Response(null, { status: 204 });
+  if (!pushConfigured(env) && !(env.NF_ALERTS_ENABLED === "true" && env.NF_MAIL_RELAY_URL && env.NF_MAIL_RELAY_SECRET)) {
+    console.error("A Növényfigyelő értesítési beállítása hiányos.");
+    return new Response(null, { status: 503 });
+  }
   const now = Date.now();
   try {
     if (!await acquireLease(env, now)) return new Response(null, { status: 204 });
-    const [users, lastSent] = await Promise.all([
+    const [users, state] = await Promise.all([
       database(env, "users").then(readJson),
-      database(env, "alertState/sent").then(readJson)
+      database(env, "alertState").then(readJson)
     ]);
-    const work = [];
-    const pushReady = env.NF_VAPID_PUBLIC_KEY && env.NF_VAPID_PRIVATE_KEY && env.NF_VAPID_SUBJECT;
-    const mailReady = env.NF_MAIL_RELAY_URL && env.NF_MAIL_RELAY_SECRET;
-    for (const [uid, user] of Object.entries(users)) {
-      const subscriptions = Object.entries(user.pushSubscriptions || {}).slice(0, 8);
-      for (const [id, device] of Object.entries(user.devices || {})) {
-        for (const alert of alertsForDevice(device, now)) {
-          const last = lastSent[uid]?.[id]?.[alert.type] || {};
-          const key = `${uid}/${id}/${alert.type}`;
-          if (mailReady && alert.email && device.emailAlerts && user.notificationEmail && now - (last.email || 0) >= alert.cooldown) {
-            work.push({ key: `${key}/email`, deliver: async () => { await sendMail(env, user.notificationEmail, alert); return true; } });
-          }
-          if (pushReady && subscriptions.length && user.pushTopics?.[alert.topic] !== false && now - (last.push || 0) >= alert.cooldown) {
-            work.push({ key: `${key}/push`, deliver: () => sendPush(env, uid, subscriptions, id, alert, now) });
-          }
+    const jobs = deliveryJobs(env, users, state, now);
+    const expired = new Set();
+    let sent = 0;
+    let failed = 0;
+    let processed = 0;
+    for (let i = 0; i < jobs.length && Date.now() - now < 15000; i += 12) {
+      const batch = jobs.slice(i, i + 12).filter(job => !expired.has(job.recipient));
+      const outcomes = await Promise.allSettled(batch.map(async job => job.deliver()));
+      const updates = {};
+      const removals = new Set();
+      for (const [index, outcome] of outcomes.entries()) {
+        const { key, recipient } = batch[index];
+        if (outcome.value === "sent") {
+          updates[key] = Date.now();
+          sent++;
+        } else if (outcome.value === "expired") {
+          expired.add(recipient);
+          removals.add(recipient);
+        } else {
+          failed++;
         }
       }
-    }
-    // Checkpoint each batch so a slow service does not repeat already sent notifications.
-    for (let i = 0; i < work.length && Date.now() - now < 15500; i += 6) {
-      const updates = {};
-      const deliveries = await Promise.allSettled(work.slice(i, i + 6).map(async job => {
-        if (await job.deliver()) updates[job.key] = Date.now();
+      for (const recipient of removals) {
+        const prefix = `pushSent/${recipient}`;
+        for (const key of Object.keys(updates)) if (key.startsWith(prefix + "/")) delete updates[key];
+        updates[prefix] = null;
+      }
+      const removalsDone = Promise.allSettled([...removals].map(async recipient => {
+        const [uid, id] = recipient.split("/");
+        const result = await database(env, `users/${uid}/pushSubscriptions/${id}`, "DELETE");
+        if (!result.ok) throw new Error(`Push törlés HTTP ${result.status}`);
       }));
-      const failures = deliveries.filter(result => result.status === "rejected").length;
-      if (failures) console.warn("Értesítési kézbesítési hibák", failures);
       if (Object.keys(updates).length) {
-        const saved = await database(env, "alertState/sent", "PATCH", updates);
+        const saved = await database(env, "alertState", "PATCH", updates);
         if (!saved.ok) throw new Error(`Értesítési időbélyeg HTTP ${saved.status}`);
       }
+      failed += (await removalsDone).filter(result => result.status === "rejected").length;
+      processed = Math.min(i + 12, jobs.length);
     }
+    console.info("Növényfigyelő értesítések", { sent, failed, expired: expired.size, pending: jobs.length - processed });
     return new Response(null, { status: 204 });
   } catch (error) {
     console.error("Növényfigyelő értesítési futás megszakadt", String(error.message).split("\n")[0].slice(0, 120));

@@ -265,10 +265,12 @@ html.dialog-open { overflow:hidden; }
 #modalContent { position:relative; padding:27px; }
 #modalContent .login-intro { color:#526d61; }
 #emptyAddDevice { display:block; width:auto; margin:12px auto 0; padding:10px 16px; min-height:44px; }
-#verifyAlertEmail,#pushToggle { width:auto; min-height:44px; padding:8px 14px; }
+#verifyAlertEmail,.push-actions button { width:auto; min-height:44px; padding:8px 14px; }
 .push-settings { margin:14px 0; padding:14px; border:1px solid #dfe8d9; border-radius:16px; }
 .push-settings h4 { margin:0 0 6px; }
-#pushTopics:not([hidden]) { display:flex; flex-wrap:wrap; gap:10px; }
+#pushTopics:not([hidden]),.push-actions { display:flex; flex-wrap:wrap; gap:10px; }
+#pushTopics p { flex-basis:100%; margin:0 0 10px; }
+#pushTest { background:#e9f1e4; color:#214e38; box-shadow:none; }
 
 #offlineBadge {
   display:flex;

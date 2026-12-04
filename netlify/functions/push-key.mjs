@@ -1,7 +1,8 @@
+import { alertEnvironment, pushConfigured } from "../push-delivery.mjs";
+
 export default async () => {
-  const key = Netlify.env.get("NF_VAPID_PUBLIC_KEY");
-  if (Netlify.env.get("NF_ALERTS_ENABLED") !== "true" || !key || !Netlify.env.get("NF_VAPID_PRIVATE_KEY")) {
-    return new Response(null, { status: 503 });
-  }
-  return Response.json({ key }, { headers: { "Cache-Control": "no-store" } });
+  const env = alertEnvironment();
+  const headers = { "Cache-Control": "no-store" };
+  if (!pushConfigured(env)) return new Response(null, { status: 503, headers });
+  return Response.json({ key: env.NF_VAPID_PUBLIC_KEY }, { headers });
 };

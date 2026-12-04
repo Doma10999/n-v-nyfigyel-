@@ -4,8 +4,8 @@
     ".write": false,
     "users": {
       "$uid": {
-        ".read": "auth != null && auth.uid === $uid && auth.token.novenyDevice !== true && auth.token.novenyAlerts !== true",
-        ".write": "auth != null && auth.uid === $uid && auth.token.novenyDevice !== true && auth.token.novenyAlerts !== true"
+        ".read": "auth != null && auth.uid === $uid && auth.token.novenyDevice !== true && auth.token.novenyAlerts !== true && auth.uid !== root.child('v2/alertServiceUid').val()",
+        ".write": "auth != null && auth.uid === $uid && auth.token.novenyDevice !== true && auth.token.novenyAlerts !== true && auth.uid !== root.child('v2/alertServiceUid').val()"
       }
     },
     "v2": {
@@ -15,7 +15,7 @@
             ".read": "$digest.matches(/^[a-f0-9]{64}$/) && data.exists() && (!data.parent().child('ownerUid').exists() || (auth != null && auth.uid === data.parent().child('ownerUid').val()))"
           },
           "ownerUid": {
-            ".write": "auth != null && auth.token.novenyDevice !== true && auth.token.novenyAlerts !== true && !data.exists() && newData.val() === auth.uid && data.parent().child('meta/id').isString() && root.child('v2/registry').child(data.parent().child('meta/id').val()).child('inviteHash').val() === $digest && newData.parent().parent().parent().child('registry').child(data.parent().child('meta/id').val()).child('ownerUid').val() === auth.uid && newData.parent().parent().parent().child('users').child(auth.uid).child('devices').child(data.parent().child('meta/id').val()).exists()"
+            ".write": "auth != null && auth.token.novenyDevice !== true && auth.token.novenyAlerts !== true && auth.uid !== root.child('v2/alertServiceUid').val() && !data.exists() && newData.val() === auth.uid && data.parent().child('meta/id').isString() && root.child('v2/registry').child(data.parent().child('meta/id').val()).child('inviteHash').val() === $digest && newData.parent().parent().parent().child('registry').child(data.parent().child('meta/id').val()).child('ownerUid').val() === auth.uid && newData.parent().parent().parent().child('users').child(auth.uid).child('devices').child(data.parent().child('meta/id').val()).exists()"
           }
         }
       },
@@ -23,50 +23,50 @@
         "$id": {
           "ownerUid": {
             ".read": "auth != null && auth.token.novenyDevice === true && auth.uid === data.parent().child('deviceUid').val()",
-            ".write": "auth != null && auth.token.novenyDevice !== true && auth.token.novenyAlerts !== true && !data.exists() && newData.val() === auth.uid && data.parent().child('inviteHash').isString() && newData.parent().parent().parent().child('invites').child(data.parent().child('inviteHash').val()).child('ownerUid').val() === auth.uid && newData.parent().parent().parent().child('users').child(auth.uid).child('devices').child($id).exists()"
+            ".write": "auth != null && auth.token.novenyDevice !== true && auth.token.novenyAlerts !== true && auth.uid !== root.child('v2/alertServiceUid').val() && !data.exists() && newData.val() === auth.uid && data.parent().child('inviteHash').isString() && newData.parent().parent().parent().child('invites').child(data.parent().child('inviteHash').val()).child('ownerUid').val() === auth.uid && newData.parent().parent().parent().child('users').child(auth.uid).child('devices').child($id).exists()"
           }
         }
       },
       "users": {
         "$uid": {
-          ".read": "auth != null && auth.token.novenyDevice !== true && auth.token.novenyAlerts !== true && auth.uid === $uid",
+          ".read": "auth != null && auth.token.novenyDevice !== true && auth.token.novenyAlerts !== true && auth.uid !== root.child('v2/alertServiceUid').val() && auth.uid === $uid",
           "notificationEmail": {
-            ".write": "auth != null && auth.token.novenyDevice !== true && auth.token.novenyAlerts !== true && auth.uid === $uid && auth.token.email_verified === true && newData.exists()",
+            ".write": "auth != null && auth.token.novenyDevice !== true && auth.token.novenyAlerts !== true && auth.uid !== root.child('v2/alertServiceUid').val() && auth.uid === $uid && auth.token.email_verified === true && newData.exists()",
             ".validate": "newData.isString() && newData.val() === auth.token.email && newData.val().length <= 254"
           },
           "devices": {
             "$id": {
-              ".write": "auth != null && auth.token.novenyDevice !== true && auth.token.novenyAlerts !== true && auth.uid === $uid && !data.exists() && newData.exists() && root.child('v2/registry').child($id).child('inviteHash').isString() && newData.parent().parent().parent().parent().child('registry').child($id).child('ownerUid').val() === $uid && newData.parent().parent().parent().parent().child('invites').child(root.child('v2/registry').child($id).child('inviteHash').val()).child('ownerUid').val() === $uid",
+              ".write": "auth != null && auth.token.novenyDevice !== true && auth.token.novenyAlerts !== true && auth.uid !== root.child('v2/alertServiceUid').val() && auth.uid === $uid && !data.exists() && newData.exists() && root.child('v2/registry').child($id).child('inviteHash').isString() && newData.parent().parent().parent().parent().child('registry').child($id).child('ownerUid').val() === $uid && newData.parent().parent().parent().parent().child('invites').child(root.child('v2/registry').child($id).child('inviteHash').val()).child('ownerUid').val() === $uid",
               ".validate": "newData.hasChildren(['variant','displayName','plantType','plantTypeChangedAt','attachedAt','hidden','emailAlerts']) && (!data.exists() || newData.child('plantType').val() === data.child('plantType').val() || (newData.child('plantTypeChangedAt').val() >= now - 300000 && newData.child('plantTypeChangedAt').val() <= now + 300000))",
               "variant": {
                 ".validate": "(newData.val() === 'usb' || newData.val() === 'usb-led' || newData.val() === 'battery' || newData.val() === 'battery-touch' || newData.val() === 'battery-air') && newData.val() === root.child('v2/registry').child($id).child('variant').val()"
               },
               "displayName": {
-                ".write": "auth != null && auth.token.novenyDevice !== true && auth.token.novenyAlerts !== true && auth.uid === $uid && root.child('v2/registry').child($id).child('ownerUid').val() === $uid && newData.exists()",
+                ".write": "auth != null && auth.token.novenyDevice !== true && auth.token.novenyAlerts !== true && auth.uid !== root.child('v2/alertServiceUid').val() && auth.uid === $uid && root.child('v2/registry').child($id).child('ownerUid').val() === $uid && newData.exists()",
                 ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 50"
               },
               "plantType": {
-                ".write": "auth != null && auth.token.novenyDevice !== true && auth.token.novenyAlerts !== true && auth.uid === $uid && root.child('v2/registry').child($id).child('ownerUid').val() === $uid && newData.exists()",
+                ".write": "auth != null && auth.token.novenyDevice !== true && auth.token.novenyAlerts !== true && auth.uid !== root.child('v2/alertServiceUid').val() && auth.uid === $uid && root.child('v2/registry').child($id).child('ownerUid').val() === $uid && newData.exists()",
                 ".validate": "(newData.val() === '🌵Szárazkedvelő' || newData.val() === '🌾Mérsékelten száraz' || newData.val() === '🌿Kiegyensúlyozott vízigényű' || newData.val() === '🌱Nedvességkedvelő' || newData.val() === '💧Vízigényes')"
               },
               "plantTypeChangedAt": {
-                ".write": "auth != null && auth.token.novenyDevice !== true && auth.token.novenyAlerts !== true && auth.uid === $uid && root.child('v2/registry').child($id).child('ownerUid').val() === $uid && newData.exists()",
+                ".write": "auth != null && auth.token.novenyDevice !== true && auth.token.novenyAlerts !== true && auth.uid !== root.child('v2/alertServiceUid').val() && auth.uid === $uid && root.child('v2/registry').child($id).child('ownerUid').val() === $uid && newData.exists()",
                 ".validate": "newData.isNumber() && newData.val() >= now - 300000 && newData.val() <= now + 300000"
               },
               "attachedAt": {
                 ".validate": "newData.isNumber() && newData.val() >= now - 300000 && newData.val() <= now + 300000"
               },
               "hidden": {
-                ".write": "auth != null && auth.token.novenyDevice !== true && auth.token.novenyAlerts !== true && auth.uid === $uid && root.child('v2/registry').child($id).child('ownerUid').val() === $uid && newData.exists()",
+                ".write": "auth != null && auth.token.novenyDevice !== true && auth.token.novenyAlerts !== true && auth.uid !== root.child('v2/alertServiceUid').val() && auth.uid === $uid && root.child('v2/registry').child($id).child('ownerUid').val() === $uid && newData.exists()",
                 ".validate": "newData.isBoolean()"
               },
               "emailAlerts": {
-                ".write": "auth != null && auth.token.novenyDevice !== true && auth.token.novenyAlerts !== true && auth.uid === $uid && root.child('v2/registry').child($id).child('ownerUid').val() === $uid && newData.exists()",
+                ".write": "auth != null && auth.token.novenyDevice !== true && auth.token.novenyAlerts !== true && auth.uid !== root.child('v2/alertServiceUid').val() && auth.uid === $uid && root.child('v2/registry').child($id).child('ownerUid').val() === $uid && newData.exists()",
                 ".validate": "newData.isBoolean() && (newData.val() === false || auth.token.email_verified === true)"
               },
               "ledLevel": {
                 ".read": "auth != null && auth.token.novenyDevice === true && auth.uid === root.child('v2/registry').child($id).child('deviceUid').val() && $uid === root.child('v2/registry').child($id).child('ownerUid').val() && root.child('v2/registry').child($id).child('variant').val() === 'usb-led'",
-                ".write": "auth != null && auth.token.novenyDevice !== true && auth.token.novenyAlerts !== true && auth.uid === $uid && root.child('v2/registry').child($id).child('ownerUid').val() === $uid && newData.exists()",
+                ".write": "auth != null && auth.token.novenyDevice !== true && auth.token.novenyAlerts !== true && auth.uid !== root.child('v2/alertServiceUid').val() && auth.uid === $uid && root.child('v2/registry').child($id).child('ownerUid').val() === $uid && newData.exists()",
                 ".validate": "root.child('v2/registry').child($id).child('variant').val() === 'usb-led' && newData.isNumber() && newData.val() >= 0 && newData.val() <= 100"
               },
               "reading": {
@@ -159,7 +159,7 @@
           },
           "pushSubscriptions": {
             "$subscription": {
-              ".write": "(auth != null && auth.token.novenyDevice !== true && auth.token.novenyAlerts !== true && auth.uid === $uid && $subscription.matches(/^[a-f0-9]{64}$/)) || (auth != null && auth.token.novenyAlerts === true && data.exists() && !newData.exists())",
+              ".write": "(auth != null && auth.token.novenyDevice !== true && auth.token.novenyAlerts !== true && auth.uid !== root.child('v2/alertServiceUid').val() && auth.uid === $uid && $subscription.matches(/^[a-f0-9]{64}$/)) || (auth != null && (auth.token.novenyAlerts === true || (auth.token.novenyDevice !== true && auth.uid === root.child('v2/alertServiceUid').val())) && data.exists() && !newData.exists())",
               ".validate": "newData.hasChildren(['endpoint','keys','expiresAt'])",
               "endpoint": {
                 ".validate": "newData.isString() && newData.val().length >= 8 && newData.val().length <= 2048 && newData.val().beginsWith('https://')"
@@ -185,7 +185,7 @@
             }
           },
           "pushTopics": {
-            ".write": "auth != null && auth.token.novenyDevice !== true && auth.token.novenyAlerts !== true && auth.uid === $uid && newData.exists()",
+            ".write": "auth != null && auth.token.novenyDevice !== true && auth.token.novenyAlerts !== true && auth.uid !== root.child('v2/alertServiceUid').val() && auth.uid === $uid && newData.exists()",
             ".validate": "newData.hasChildren(['soil','battery','air'])",
             "soil": {
               ".validate": "newData.isBoolean()"
@@ -201,11 +201,15 @@
             }
           }
         },
-        ".read": "auth != null && auth.token.novenyAlerts === true"
+        ".read": "auth != null && (auth.token.novenyAlerts === true || (auth.token.novenyDevice !== true && auth.uid === root.child('v2/alertServiceUid').val()))"
+      },
+      "alertServiceUid": {
+        ".read": false,
+        ".write": false
       },
       "alertState": {
-        ".read": "auth != null && auth.token.novenyAlerts === true",
-        ".write": "auth != null && auth.token.novenyAlerts === true"
+        ".read": "auth != null && (auth.token.novenyAlerts === true || (auth.token.novenyDevice !== true && auth.uid === root.child('v2/alertServiceUid').val()))",
+        ".write": "auth != null && (auth.token.novenyAlerts === true || (auth.token.novenyDevice !== true && auth.uid === root.child('v2/alertServiceUid').val()))"
       }
     }
   }

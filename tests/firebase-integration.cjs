@@ -82,12 +82,95 @@ function claim(user, invite, extras = {}) {
 const denied = result => assert.ok([401, 403].includes(result.status), JSON.stringify(result));
 const allowed = result => assert.equal(result.status, 200, JSON.stringify(result));
 
+async function checkPushDelivery(other, alerts) {
+  const receiver = await createUser("push-recipient");
+  const base = `v2/users/${receiver.localId}`;
+  const endpoints = Object.fromEntries(["desktop", "phone", "tablet", "expired"].map(name => [
+    name, `https://fcm.googleapis.com/fcm/send/${name}`
+  ]));
+  const ids = Object.fromEntries(Object.entries(endpoints).map(([name, endpoint]) => [name, digest(endpoint)]));
+  const keys = { p256dh: "B".repeat(87), auth: "A".repeat(22) };
+  for (const [name, endpoint] of Object.entries(endpoints)) {
+    allowed(await database(`${base}/pushSubscriptions/${ids[name]}`, "PUT", { endpoint, keys, expiresAt: 0 }, receiver.idToken));
+  }
+  const recent = {
+    displayName: "Próbanövény", reading: { sensorValue: 28, batteryPercent: 9, lastMeasurementAt: now },
+    airQuality: { bad: true, lastAirMeasurementAt: now }
+  };
+  const offline = { reading: { sensorValue: 72, lastMeasurementAt: now - 7 * 3600000 } };
+  allowed(await database(`${base}/devices`, "PUT", { recent, offline }, "owner"));
+
+  const webPush = require("web-push");
+  const vapid = webPush.generateVAPIDKeys();
+  const env = {
+    NF_PUSH_ENABLED: "true",
+    NF_ALERT_USER: alerts.email, NF_ALERT_PASSWORD: password,
+    NF_FIREBASE_DATABASE_URL: databaseRoot, NF_FIREBASE_API_KEY: "demo-api-key",
+    NF_VAPID_PUBLIC_KEY: vapid.publicKey, NF_VAPID_PRIVATE_KEY: vapid.privateKey, NF_VAPID_SUBJECT: "mailto:alerts@example.test"
+  };
+  const requests = [];
+  let temporaryFailure = true;
+  const originalSend = webPush.sendNotification;
+  const originalFetch = global.fetch;
+  webPush.sendNotification = async (subscription, payload) => {
+    const name = new URL(subscription.endpoint).pathname.split("/").at(-1);
+    const { type } = JSON.parse(payload);
+    requests.push([name, type]);
+    if (name === "expired") throw Object.assign(new Error("gone"), { statusCode: 410 });
+    if (name === "tablet" && type === "soil_low" && temporaryFailure) {
+      throw Object.assign(new Error("try later"), { statusCode: 503 });
+    }
+  };
+  global.fetch = (input, options) => {
+    let url = new URL(input);
+    if (url.hostname === "identitytoolkit.googleapis.com") {
+      url = new URL(authRoot + url.pathname.slice("/v1".length) + url.search);
+    } else {
+      assert.equal(url.origin, databaseRoot);
+      url.searchParams.set("ns", project + "-default-rtdb");
+    }
+    return originalFetch(url, options);
+  };
+  global.Netlify = { env: { get: key => env[key] } };
+  try {
+    const { default: pushTest } = await import("../netlify/functions/push-test.mjs");
+    const { default: runAlerts } = await import("../netlify/functions/plant-alerts.mjs");
+    const testRequest = (token, id) => new Request("https://garden.example/.netlify/functions/push-test", {
+      method: "POST", headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ uid: receiver.localId, id })
+    });
+    assert.equal((await pushTest(testRequest(other.idToken, ids.phone))).status, 403);
+    assert.deepEqual(requests, []);
+    assert.equal((await pushTest(testRequest(receiver.idToken, ids.phone))).status, 204);
+    assert.deepEqual(requests.splice(0), [["phone", "test"]]);
+
+    assert.equal((await runAlerts()).status, 204);
+    for (const name of ["desktop", "phone", "tablet"]) {
+      assert.deepEqual(requests.filter(([recipient]) => recipient === name).map(([, type]) => type).sort(),
+        ["air_bad", "battery_critical", "measurement_stale", "soil_low"]);
+    }
+    assert.equal((await database(`${base}/pushSubscriptions/${ids.expired}`, "GET", undefined, "owner")).value, null);
+    requests.length = 0;
+    temporaryFailure = false;
+    allowed(await database("v2/alertState/lease", "PUT", 0, "owner"));
+    assert.equal((await runAlerts()).status, 204);
+    assert.deepEqual(requests.splice(0), [["tablet", "soil_low"]]);
+    allowed(await database("v2/alertState/lease", "PUT", 0, "owner"));
+    assert.equal((await runAlerts()).status, 204);
+    assert.deepEqual(requests, []);
+  } finally {
+    webPush.sendNotification = originalSend;
+    global.fetch = originalFetch;
+    delete global.Netlify;
+  }
+}
+
 async function main() {
-  const [alice, bob, hardware, secondHardware, alerts] = await Promise.all([
+  const [alice, bob, hardware, secondHardware, alerts, pushService] = await Promise.all([
     createUser("alice"), createUser("bob"),
     createUser("hardware", { novenyDevice: true }),
     createUser("hardware2", { novenyDevice: true }),
-    createUser("alerts", { novenyAlerts: true })
+    createUser("alerts", { novenyAlerts: true }), createUser("push-service")
   ]);
   const first = await seed("usb-led", hardware.localId, "FTRNNS5G9WDQY01B");
   const second = await seed("battery-air", secondHardware.localId, "PQPRB8HC51QHP2CR");
@@ -173,7 +256,15 @@ async function main() {
   assert.equal(signedBackIn.localId, owner.localId);
   const retained = await database(`v2/users/${owner.localId}/devices`, "GET", undefined, signedBackIn.idToken);
   assert.equal(Object.keys(retained.value).length, 2);
-  console.log("Firebase: paired atomically, isolated buyer and device roles, capped history, reset password.");
+  denied(await database("v2/users", "GET", undefined, pushService.idToken));
+  denied(await database("v2/alertServiceUid", "PUT", pushService.localId, pushService.idToken));
+  allowed(await database("v2/alertServiceUid", "PUT", pushService.localId, "owner"));
+  denied(await database("v2/alertServiceUid", "GET", undefined, pushService.idToken));
+  denied(await database(`users/${pushService.localId}`, "PUT", { profile: true }, pushService.idToken));
+  denied(await database(`${device}/displayName`, "PUT", "másik név", pushService.idToken));
+  denied(await database("v2/registry", "GET", undefined, pushService.idToken));
+  await checkPushDelivery(other, pushService);
+  console.log("Firebase: paired atomically, isolated roles, capped history, reset password and delivered per-browser alerts.");
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1; });

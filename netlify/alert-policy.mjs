@@ -1,4 +1,5 @@
 const HOUR = 60 * 60 * 1000;
+const MAX_MEASUREMENT_AGE = 6 * HOUR;
 const CATEGORIES = {
   "🌵Szárazkedvelő": [10, 40],
   "🌾Mérsékelten száraz": [20, 45],
@@ -8,7 +9,7 @@ const CATEGORIES = {
 };
 
 function fresh(stamp, now) {
-  return Number.isFinite(stamp) && stamp > 0 && stamp <= now + 5 * 60 * 1000 && now - stamp <= 6 * HOUR;
+  return Number.isFinite(stamp) && stamp > 0 && stamp <= now + 5 * 60 * 1000 && now - stamp <= MAX_MEASUREMENT_AGE;
 }
 
 export function alertsForDevice(device, now) {
@@ -16,7 +17,8 @@ export function alertsForDevice(device, now) {
   const alerts = [];
   const name = device.displayName || "A növényed";
   const reading = device.reading || {};
-  if (fresh(reading.lastMeasurementAt, now)) {
+  const lastMeasurementAt = reading.lastMeasurementAt;
+  if (fresh(lastMeasurementAt, now)) {
     const [min, max] = CATEGORIES[device.plantType] || [30, 60];
     const score = Math.max(0, Math.min(100, Math.round((reading.sensorValue - min) * 100 / (max - min))));
     if (Number.isFinite(reading.sensorValue) && score < 35 && now - (device.plantTypeChangedAt || 0) >= 600000) {
@@ -44,6 +46,18 @@ export function alertsForDevice(device, now) {
       type: "air_bad", topic: "air", email: true, cooldown: 6 * HOUR,
       title: "Szellőztetés javasolt",
       body: `${name} környezetében rossz levegőminőséget jelzett az érzékelő.`
+    });
+  }
+
+  const measurementBaseline = lastMeasurementAt || device.attachedAt;
+  const measurementDueSince = measurementBaseline + MAX_MEASUREMENT_AGE;
+  if (Number.isFinite(measurementBaseline) && measurementBaseline > 0 && measurementDueSince < now) {
+    alerts.push({
+      type: "measurement_stale", topic: "stale", email: false, dueSince: measurementDueSince,
+      title: "Rég érkezett mérés",
+      body: lastMeasurementAt
+        ? `${name} virágtartójától több mint 6 órája nem érkezett mérés. Ellenőrizd a tápellátást és a Wi-Fi-t.`
+        : `${name} virágtartójától még nem érkezett mérés. Ellenőrizd a tápellátást és a Wi-Fi-t.`
     });
   }
   return alerts;
