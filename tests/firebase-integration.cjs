@@ -94,27 +94,33 @@ async function checkPushDelivery(other, alerts) {
     allowed(await database(`${base}/pushSubscriptions/${ids[name]}`, "PUT", { endpoint, keys, expiresAt: 0 }, receiver.idToken));
   }
   const recent = {
-    displayName: "Próbanövény", reading: { sensorValue: 28, batteryPercent: 9, lastMeasurementAt: now },
+    displayName: "Próbanövény", emailAlerts: true, reading: { sensorValue: 28, batteryPercent: 9, lastMeasurementAt: now },
     airQuality: { bad: true, lastAirMeasurementAt: now }
   };
-  const offline = { reading: { sensorValue: 72, lastMeasurementAt: now - 7 * 3600000 } };
-  allowed(await database(`${base}/devices`, "PUT", { recent, offline }, "owner"));
+  const offline = { emailAlerts: true, reading: { sensorValue: 72, lastMeasurementAt: now - 7 * 3600000 } };
+  const emailOptOut = { ...recent, emailAlerts: false, displayName: "Csak push" };
+  allowed(await database(base, "PATCH", {
+    devices: { recent, offline, emailOptOut }, notificationEmail: receiver.email
+  }, "owner"));
 
   const webPush = require("web-push");
   const vapid = webPush.generateVAPIDKeys();
   const env = {
-    NF_PUSH_ENABLED: "true",
+    NF_PUSH_ENABLED: "true", NF_ALERTS_ENABLED: "true",
+    NF_MAIL_RELAY_URL: "https://script.google.com/macros/s/test-relay/exec", NF_MAIL_RELAY_SECRET: "test-relay-secret",
     NF_ALERT_USER: alerts.email, NF_ALERT_PASSWORD: password,
     NF_FIREBASE_DATABASE_URL: databaseRoot, NF_FIREBASE_API_KEY: "demo-api-key",
     NF_VAPID_PUBLIC_KEY: vapid.publicKey, NF_VAPID_PRIVATE_KEY: vapid.privateKey, NF_VAPID_SUBJECT: "mailto:alerts@example.test"
   };
   const requests = [];
+  const emails = [];
   let temporaryFailure = true;
   const originalSend = webPush.sendNotification;
   const originalFetch = global.fetch;
   webPush.sendNotification = async (subscription, payload) => {
     const name = new URL(subscription.endpoint).pathname.split("/").at(-1);
-    const { type } = JSON.parse(payload);
+    const { type, tag } = JSON.parse(payload);
+    if (tag?.endsWith("-emailOptOut")) return;
     requests.push([name, type]);
     if (name === "expired") throw Object.assign(new Error("gone"), { statusCode: 410 });
     if (name === "tablet" && type === "soil_low" && temporaryFailure) {
@@ -125,6 +131,13 @@ async function checkPushDelivery(other, alerts) {
     let url = new URL(input);
     if (url.hostname === "identitytoolkit.googleapis.com") {
       url = new URL(authRoot + url.pathname.slice("/v1".length) + url.search);
+    } else if (url.href === env.NF_MAIL_RELAY_URL) {
+      const { secret, email, type, body } = JSON.parse(options.body);
+      assert.equal(secret, env.NF_MAIL_RELAY_SECRET);
+      assert.equal(email, receiver.email);
+      assert.doesNotMatch(body, /Csak push/);
+      emails.push(type);
+      return Promise.resolve(Response.json({ ok: true }));
     } else {
       assert.equal(url.origin, databaseRoot);
       url.searchParams.set("ns", project + "-default-rtdb");
@@ -149,12 +162,14 @@ async function checkPushDelivery(other, alerts) {
       assert.deepEqual(requests.filter(([recipient]) => recipient === name).map(([, type]) => type).sort(),
         ["air_bad", "battery_critical", "measurement_stale", "soil_low"]);
     }
+    assert.deepEqual(emails.splice(0).sort(), ["air_bad", "battery_critical", "measurement_stale", "soil_low"]);
     assert.equal((await database(`${base}/pushSubscriptions/${ids.expired}`, "GET", undefined, "owner")).value, null);
     requests.length = 0;
     temporaryFailure = false;
     allowed(await database("v2/alertState/lease", "PUT", 0, "owner"));
     assert.equal((await runAlerts()).status, 204);
     assert.deepEqual(requests.splice(0), [["tablet", "soil_low"]]);
+    assert.deepEqual(emails, []);
     allowed(await database("v2/alertState/lease", "PUT", 0, "owner"));
     assert.equal((await runAlerts()).status, 204);
     assert.deepEqual(requests, []);

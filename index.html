@@ -217,9 +217,12 @@
             <button type="button" id="pushTest" hidden>Tesztértesítés küldése</button>
           </div>
         </section>
-        <p id="notificationEmail"></p>
-        <button id="verifyAlertEmail" type="button" hidden>E-mail-cím megerősítése</button>
-        <div id="notifDeviceList" class="notif-list"></div>
+        <section class="push-settings" aria-labelledby="emailSettingsTitle">
+          <h4 id="emailSettingsTitle">E-mail-értesítések</h4>
+          <p id="notificationEmail"></p>
+          <button id="verifyAlertEmail" type="button" hidden>E-mail-cím megerősítése</button>
+          <div id="notifDeviceList" class="notif-list"></div>
+        </section>
         <p id="notifStatus" role="status"></p>
       </div>
       <footer class="panel-actions"><button id="notifCancel" type="button">Mégse</button><button id="notifSave" type="button">Beállítások mentése</button></footer>

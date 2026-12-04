@@ -57,7 +57,7 @@ A Serial Monitor sebessége 115200 baud. A sikeres mérésnél a `QUEUE FELTOLTV
 ## 3. Háttérértesítések
 
 1. A fenti Firebase Admin-környezetben futtasd az `npm run provision -- alerts` parancsot. Ez külön, korlátozott értesítő fiókot és Web Push kulcspárt hoz létre. A generált `netlify-alerts.env` privát. A `NF_VAPID_SUBJECT` mező legyen `mailto:` előtaggal megadott kapcsolattartási cím.
-2. Az e-mailhez hozz létre egy Apps Script webalkalmazást a `firebase/alerts-mail-relay.gs` kóddal. A **Script Properties** alatt állítsd be a generált `NF_MAIL_RELAY_SECRET` értéket. Telepítsd saját fiókkal futó webappként, majd az `/exec` címét add meg a `NF_MAIL_RELAY_URL` mezőben.
+2. Az e-mailhez hozz létre egy Apps Script webalkalmazást a `firebase/alerts-mail-relay.gs` kóddal. A **Script Properties** alatt az `NF_MAIL_RELAY_SECRET_SHA256` értéke a generált `NF_MAIL_RELAY_SECRET` SHA-256 lenyomata kisbetűs hexadecimális formában. A titkos értéket a Netlify éles környezeti változói között tárold. Telepítsd saját fiókkal futó webalkalmazásként, majd az `/exec` címét add meg a `NF_MAIL_RELAY_URL` mezőben.
 3. Az értékeket a fő Netlify projekt környezeti változói közé tedd. A push-értesítéseket a `NF_PUSH_ENABLED=true` kapcsolja be, az e-mailes jelzésekhez a `NF_ALERTS_ENABLED=true` és a működő levelezővégpont is szükséges. A másodlagos Netlify-címen egy átirányítás elég. Az ütemezett funkció tízpercenként ellenőrzi a friss adatokat az éles Netlify-kiadásban.
 
 A push küldő fiók a `novenyAlerts` jogosultságot használja. Ha a fiókot kézzel hoztad létre, a Firebase-konzolon a `v2/alertServiceUid` privát adatmezőben add meg a külön értesítő fiók UID-ját.
