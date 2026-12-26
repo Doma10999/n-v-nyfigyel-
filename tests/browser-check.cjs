@@ -149,6 +149,7 @@ async function main() {
       unsubscribe: async () => { localStorage.removeItem(subscriptionKey); return true; }
     });
     Object.defineProperty(Notification, "permission", { get: () => localStorage.getItem("test-push-permission") || "default" });
+    Notification.requestPermission = async () => { localStorage.setItem("test-push-permission", "granted"); return "granted"; };
     PushManager.prototype.getSubscription = async function () {
       const stored = read();
       return stored ? make(stored) : null;
@@ -254,7 +255,7 @@ async function main() {
     const pushSubscriptions = `v2/users/${owner}/pushSubscriptions`;
     await pushToggle.click();
     await pushTest.click();
-    await page.getByText(/^A tesztet elküldtük/).waitFor();
+    await page.getByText(/^A push-szolgáltató átvette/).waitFor();
     const [pushSubscriptionId] = Object.keys(await admin(pushSubscriptions));
     assert.deepEqual(pushTests, [{ uid: owner, id: pushSubscriptionId }]);
     await assertFit(page);

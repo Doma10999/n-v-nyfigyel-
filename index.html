@@ -20,7 +20,7 @@
 
   
 
-  <script type="module" src="firebase-app.js?v=20261112-email"></script>
+  <script type="module" src="firebase-app.js?v=20261226pushrepair"></script>
 
   
     <!-- Email értesítés (Google Apps Script Web App) -->
@@ -29,8 +29,8 @@
   
 
 
-  <link rel="stylesheet" href="dashboard.css?v=20261204push">
-  <script defer src="dashboard.js?v=20261112wifi"></script>
+  <link rel="stylesheet" href="dashboard.css?v=20261226pushrepair">
+  <script type="module" src="dashboard.js?v=20261226pushrepair"></script>
 </head>
 
 <body>
@@ -215,7 +215,9 @@
           <div class="push-actions">
             <button type="button" id="pushToggle" hidden>Bekapcsolás ezen az eszközön</button>
             <button type="button" id="pushTest" hidden>Tesztértesítés küldése</button>
+            <button type="button" id="pushRepair" hidden>Újracsatlakoztatás ezen a készüléken</button>
           </div>
+          <details class="push-help"><summary>Nem jelenik meg a teszt a telefonon?</summary><p>Ezen a telefonon kapcsold be a push-t, majd küldj tesztet. Ellenőrizd az Android Beállítások → Értesítések résznél a Növényfigyelő és a használt böngésző értesítési engedélyét, valamint a Ne zavarj módot. Ha böngészőt váltottál vagy törölted a webhelyadatokat, az új helyen is be kell kapcsolnod az értesítéseket.</p><p>A régi mérésről egy összefüggő kimaradás alatt egyszer jelzünk. Új locsolási riasztáshoz friss mérés szükséges a virágtartótól.</p></details>
         </section>
         <p id="notificationEmail"></p>
         <button id="verifyAlertEmail" type="button" hidden>E-mail-cím megerősítése</button>
@@ -402,7 +404,7 @@
   </script>
 
   <script src="service-worker-register.js?v=20261110activation"></script>
-  <script type="module" src="push-client.js?v=20261204push"></script>
+  <script type="module" src="push-client.js?v=20261226pushrepair"></script>
 
 
   <div id="plantTypeModal" style="display:none;">

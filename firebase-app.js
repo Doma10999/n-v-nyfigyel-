@@ -1,3 +1,4 @@
+import { refreshMeasurementStatus } from "./measurement-status.js?v=20261226pushrepair";
 import { mountHistoryChart } from "./history-chart.js?v=20261110activation";
 import { activationMessage, claimActivation, devicePath, inspectActivation } from "./activation.js?v=20261112";
 import { activeFirebaseConfig, localEmulator } from "./firebase-config.js";
@@ -336,6 +337,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
           <p class="care-state" role="status"><span>Állapot a kiválasztott vízigény alapján</span><strong class="care-value">Mérésre vár</strong></p>
         </div>
 
+        <p class="measurement-guidance" hidden><span></span> <a href="/offline#wifi">Wi-Fi beállítási útmutató</a></p>
         <div class="slider-container" style="display:none;">
           <div class="slider-labels"><span class="led-heading"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></svg><span>LED világítás<small class="led-state">Kikapcsolva</small></span></span><button class="led-toggle" type="button" aria-label="LED világítás be- és kikapcsolása" aria-pressed="false"><span></span></button></div>
           <div class="led-reading"><strong class="led-output">0%</strong><span>fényerő</span></div>
@@ -419,6 +421,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
         if(realPercent === null || realPercent === '' || !Number.isFinite(Number(realPercent))) {
           card.dataset.level = 'unknown';
           card.classList.remove('needs-attention');
+          card.dataset.condition = 'unknown';
           gaugeValueEl.textContent = '—';
           card.querySelector('.care-value').textContent = 'Mérésre vár';
           gaugeCircleEl.style.strokeDashoffset = C;
@@ -615,6 +618,8 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
         obj.history = normalizeHistoryEntries(data.history);
         obj.lastUpdated = obj.history.at(-1)?.t || 0;
         updateLastMeasurementBadge(lastUpdateEl, obj.lastMeasurementAt);
+        card.dataset.lastSeen = String(Number(reading.lastSeen) || 0);
+        refreshMeasurementStatus(card);
         updateBatteryUI(reading);
         updateAirUI(data.airQuality || null);
 

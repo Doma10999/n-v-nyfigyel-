@@ -1,3 +1,4 @@
+import { refreshMeasurementStatus } from "./measurement-status.js?v=20261226pushrepair";
 (() => {
   'use strict';
   const root = document.documentElement;
@@ -34,6 +35,7 @@
   let connected = false;
   let wasConnected = false;
   const connection = document.getElementById('connectionState');
+  connection.title = 'Az alkalmazás adatkapcsolata. A tartók adatküldését az utolsó mérés időpontja mutatja.';
   const offlineBadge = document.getElementById('offlineBadge');
   const offlineBadgeTitle = document.getElementById('offlineBadgeTitle');
   function connectionState() {
@@ -69,16 +71,16 @@
     document.getElementById('gardenOverview').hidden = !authenticated;
     document.getElementById('sessionLogout').hidden = !authenticated;
     document.querySelector('.plant-search').hidden = cards.length < 4;
-    const attention = cards.filter(c => c.classList.contains('needs-attention')).length;
+    const attention = cards.filter(c => c.classList.contains('needs-attention') || c.classList.contains('measurement-stale')).length;
     document.getElementById('gardenOverview').dataset.attention = attention > 0 ? 'yes' : 'no';
     document.getElementById('plantCount').textContent = cards.length;
     document.getElementById('statTotal').textContent = cards.length;
-    document.getElementById('statAttention').textContent = cards.filter(c => c.classList.contains('needs-attention')).length;
+    document.getElementById('statAttention').textContent = cards.filter(c => c.classList.contains('needs-attention') || c.classList.contains('measurement-stale')).length;
     document.getElementById('statStale').textContent = cards.filter(c => c.classList.contains('measurement-stale')).length;
     const term = cards.length < 4 ? '' : search.value.trim().toLocaleLowerCase('hu');
     filters.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.filter === activeFilter)));
     cards.forEach(c => {
-      const matchesStatus = activeFilter === 'all' || activeFilter === 'attention' && c.classList.contains('needs-attention') || activeFilter === 'stale' && c.classList.contains('measurement-stale');
+      const matchesStatus = activeFilter === 'all' || activeFilter === 'attention' && (c.classList.contains('needs-attention') || c.classList.contains('measurement-stale')) || activeFilter === 'stale' && c.classList.contains('measurement-stale');
       c.hidden = !matchesStatus || !c.querySelector('.plant-title')?.textContent.toLocaleLowerCase('hu').includes(term);
     });
     document.getElementById('emptyPlants').hidden = cards.length > 0;
@@ -90,7 +92,7 @@
   new MutationObserver(schedule).observe(document.body, {attributes:true, attributeFilter:['class']});
   search.addEventListener('input', overview);
   document.getElementById('sessionLogout').onclick = () => document.getElementById('logout').click();
-  setInterval(() => { if(document.hidden) return; document.querySelectorAll('[data-last-update]').forEach(el => { const ts = Number(el.dataset.timestamp); el.closest('.card')?.classList.toggle('measurement-stale', !ts || Date.now()-ts > 21600000); }); schedule(); }, 60000);
+  setInterval(() => { if(document.hidden) return; document.querySelectorAll('#accountsContainer .device-card').forEach(card => refreshMeasurementStatus(card)); schedule(); }, 60000);
   // Keyboard support for the existing category picker and modal close controls.
   new MutationObserver(() => document.querySelectorAll('.plant-select:not([tabindex])').forEach(el => { el.tabIndex = 0; el.setAttribute('role','button'); el.setAttribute('aria-label','Növény vízigényének kiválasztása'); el.onkeydown = e => { if(e.key === 'Enter' || e.key === ' ') { e.preventDefault(); el.click(); } }; })).observe(document.getElementById('accountsContainer'), {childList:true});
   const icons = {addAccountBtn:'M12 5v14M5 12h14',notifBellBtn:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',chartsBtn:'M4 4v16h16M7 14l4-5 4 3 5-7',infoBtn:'M12 11v6M12 7v.1',menuBtn:'M4 6h16M4 12h16M4 18h16'};
@@ -110,7 +112,7 @@
   });
   new MutationObserver(observeCards).observe(document.getElementById('accountsContainer'), {childList:true});
   observeCards();
-  document.addEventListener('visibilitychange', () => document.body.classList.toggle('page-hidden', document.hidden));
+  document.addEventListener('visibilitychange', () => { document.body.classList.toggle('page-hidden', document.hidden); if (!document.hidden) { document.querySelectorAll('#accountsContainer .device-card').forEach(card => refreshMeasurementStatus(card)); schedule(); } });
   const menuButton = document.getElementById('menuBtn');
   menuButton.addEventListener('click', () => document.body.classList.toggle('menu-open'));
   document.getElementById('chartsBtn').addEventListener('click', () => document.body.classList.remove('menu-open'));

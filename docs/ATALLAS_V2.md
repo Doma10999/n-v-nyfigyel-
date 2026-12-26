@@ -92,3 +92,9 @@ npx firebase-tools emulators:exec --only auth,database --project demo-novenyfigy
 ```
 
 Az éles Firebase-konzol, a fizikai ESP32 és az élő kézbesítési szolgáltatások külön ellenőrzési lépések.
+
+
+### Telefonos értesítések újracsatlakoztatása
+Az **Értesítések → Push-értesítések** résznél minden telefonon/tableten külön kell bekapcsolni a jelzést. A telefonos engedély nem azonos a szerverre mentett feliratkozással. Ha a teszt nem érkezik meg: **Újracsatlakoztatás ezen a készüléken**, majd **Tesztértesítés küldése**. A művelet a többi készüléket nem kapcsolja ki. A szolgáltató átvételi visszajelzése után elmaradó megjelenésnél a telefon és a használt böngésző/telepített app értesítési engedélyeit, illetve a Ne zavarj módot is ellenőrizni kell.
+
+Hat óránál régebbi mérésnél az app az utolsó szenzorszámot mutatja, de a pillanatnyi növényállapotot nem értékeli ki. A tápellátás és a 2,4 GHz-es Wi-Fi helyreállítása után új mérésnek kell érkeznie; a weboldal frissítése önmagában nem hoz létre eszközmérést.
