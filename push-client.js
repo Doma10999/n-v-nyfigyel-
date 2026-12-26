@@ -2,6 +2,7 @@ import { sha256 } from "./activation.js";
 
 const toggle = document.getElementById("pushToggle");
 const test = document.getElementById("pushTest");
+const repair = document.getElementById("pushRepair");
 const status = document.getElementById("pushStatus");
 const topics = document.getElementById("pushTopics");
 const topicInputs = [...topics.querySelectorAll("input")];
@@ -9,6 +10,7 @@ const storageKey = "noveny-v2-push-device";
 let settings;
 let loading;
 let detaching = false;
+let registering;
 
 function devicePreference(uid) {
   try {
@@ -34,10 +36,14 @@ function setControls(message) {
   toggle.textContent = enabled ? "Kikapcsolás ezen az eszközön" : "Bekapcsolás ezen az eszközön";
   toggle.hidden = !settings;
   test.hidden = !enabled;
+  repair.hidden = !settings || Notification.permission !== "granted";
   topics.hidden = !enabled;
+  status.dataset.state = enabled ? "subscribed" : "unsubscribed";
   status.textContent = message || (enabled
-    ? "Ezen az eszközön be vannak kapcsolva a push-értesítések."
-    : "Kapcsold be minden eszközödön, amelyiken jelzést szeretnél kapni.");
+    ? "Ez a készülék fel van iratkozva. A tesztértesítéssel ellenőrizheted a megjelenést."
+    : settings && Notification.permission === "granted"
+      ? "Az értesítési engedély megvan, de ez a készülék nincs feliratkozva. Koppints a bekapcsolásra vagy az újracsatlakoztatásra."
+      : "Kapcsold be minden készülékeden, amelyiken jelzést szeretnél kapni.");
 }
 
 function keyBytes(value) {
@@ -58,27 +64,50 @@ function isCurrent(uid) {
   return !detaching && window.__auth?.currentUser?.uid === uid;
 }
 
-async function registerDevice(current) {
-  const { uid, worker, key, localId } = current;
-  let subscription = current.subscription;
-  if (subscription && (!current.owned || !usableSubscription(subscription, key))) {
-    await subscription.unsubscribe();
-    subscription = null;
-  }
-  subscription ||= await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-  const { endpoint, keys, expirationTime } = subscription.toJSON();
-  const id = await sha256(endpoint);
-  if (!isCurrent(uid)) return;
-  rememberDevice(uid, id);
-  Object.assign(current, { subscription, owned: true, localId: id });
-  await window.__set(databaseRef(uid, id), { endpoint, keys, expiresAt: expirationTime || 0 });
-  if (isCurrent(uid)) current.id = id;
-  if (localId && localId !== id) void window.__set(databaseRef(uid, localId), null).catch(() => {});
+function setBusy(busy) {
+  toggle.disabled = test.disabled = repair.disabled = busy;
+}
+
+function pushError(error) {
+  if (Notification.permission === "denied") return "Az értesítések le vannak tiltva. Engedélyezd őket a telefon böngésző- vagy alkalmazásbeállításaiban, majd nyisd meg újra ezt az oldalt.";
+  if (error?.name === "NotAllowedError") return "A böngésző nem engedélyezte a feliratkozást. Koppints újra a bekapcsolásra, és engedélyezd az értesítéseket.";
+  if (error?.code === "PERMISSION_DENIED" || error?.code === "permission-denied") return "A feliratkozást nem sikerült a fiókodhoz menteni. Jelentkezz be újra, majd próbáld meg ismét.";
+  if (!navigator.onLine) return "Nincs internet. Csatlakozz, majd próbáld újra az értesítések bekapcsolását.";
+  return "A push-kapcsolat nem jött létre. Koppints az újracsatlakoztatásra; a meglévő telefonos engedély önmagában még nem elég.";
+}
+
+async function registerDevice(current, { renew = false } = {}) {
+  if (registering) return registering;
+  const operation = (async () => {
+    const { uid, worker, key, localId } = current;
+    let subscription = await worker.pushManager.getSubscription();
+    if (subscription && (renew || !current.owned || !usableSubscription(subscription, key))) {
+      const removed = await subscription.unsubscribe();
+      if (!removed && await worker.pushManager.getSubscription()) throw new Error("unsubscribe failed");
+      current.id = null;
+      current.subscription = null;
+      subscription = null;
+    }
+    if (!subscription) current.id = null;
+    subscription ||= await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    const { endpoint, keys, expirationTime } = subscription.toJSON();
+    const id = await sha256(endpoint);
+    if (!isCurrent(uid)) return;
+    // Remember explicit opt-in even if the network write fails, so a later visit can repair it.
+    rememberDevice(uid, id);
+    Object.assign(current, { subscription, owned: true, localId: id });
+    await window.__set(databaseRef(uid, id), { endpoint, keys, expiresAt: expirationTime || 0 });
+    if (isCurrent(uid)) current.id = id;
+    if (localId && localId !== id) void window.__set(databaseRef(uid, localId), null).catch(() => {});
+  })();
+  registering = operation;
+  try { return await operation; }
+  finally { if (registering === operation) registering = null; }
 }
 
 async function loadSettings(user) {
   settings = null;
-  toggle.hidden = test.hidden = topics.hidden = true;
+  toggle.hidden = test.hidden = repair.hidden = topics.hidden = true;
   if (!("Notification" in window) || !("serviceWorker" in navigator) || !("PushManager" in window)) {
     status.textContent = "iPhone-on és iPaden a főképernyőre telepített appban kapcsolhatod be. Más eszközön használj push-értesítést támogató böngészőt.";
     return;
@@ -110,8 +139,14 @@ async function loadSettings(user) {
     settings = current;
     for (const input of topicInputs) input.checked = preferences.val()?.[input.dataset.topic] !== false;
     if (Notification.permission === "granted" && saved?.exists() && usableSubscription(subscription, key)) {
-      current.id = id;
-      rememberDevice(uid, id);
+      const savedValue = saved.val();
+      const actual = subscription.toJSON();
+      if (savedValue.endpoint !== actual.endpoint || savedValue.keys?.p256dh !== actual.keys?.p256dh || savedValue.keys?.auth !== actual.keys?.auth) {
+        await registerDevice(current);
+      } else {
+        current.id = id;
+        rememberDevice(uid, id);
+      }
     } else if (Notification.permission === "granted" && current.localId) {
       try {
         await registerDevice(current);
@@ -138,6 +173,7 @@ window.__detachPushForSession = async () => {
   detaching = true;
   const { uid } = user;
   try {
+    if (registering) await Promise.race([registering.catch(() => {}), new Promise(resolve => setTimeout(resolve, 1500))]);
     const worker = await navigator.serviceWorker.getRegistration();
     const subscription = await worker?.pushManager?.getSubscription();
     const id = subscription && await sha256(subscription.endpoint);
@@ -159,48 +195,76 @@ window.__detachPushForSession = async () => {
 toggle.addEventListener("click", async () => {
   const current = settings;
   if (!current || !isCurrent(current.uid)) return;
-  toggle.disabled = test.disabled = true;
+  setBusy(true);
   try {
     if (current.id) await window.__detachPushForSession();
-    else await registerDevice(current);
+    else {
+      // Permission must be requested directly from the user's tap, before any network work.
+      if (Notification.permission === "default" && await Notification.requestPermission() !== "granted") {
+        setControls("Az értesítési engedély nem lett megadva. A bekapcsolás gombbal újra megpróbálhatod.");
+        return;
+      }
+      await registerDevice(current);
+    }
     if (isCurrent(current.uid)) setControls();
-  } catch {
-    const message = Notification.permission === "denied"
-      ? "Engedélyezd az értesítéseket az eszközöd böngésző- vagy alkalmazásbeállításaiban."
-      : "A módosítás megszakadt. Ellenőrizd a kapcsolatot, majd próbáld újra.";
-    if (isCurrent(current.uid)) setControls(message);
+  } catch (error) {
+    if (isCurrent(current.uid)) setControls(pushError(error));
   } finally {
-    toggle.disabled = test.disabled = false;
+    setBusy(false);
   }
+});
+
+repair.addEventListener("click", async () => {
+  const current = settings;
+  if (!current || !isCurrent(current.uid)) return;
+  setBusy(true);
+  status.textContent = "A készülék újracsatlakoztatása…";
+  try {
+    await registerDevice(current, { renew: true });
+    if (isCurrent(current.uid)) setControls("A készülék push-kapcsolatát újramentettük. Most küldj tesztértesítést.");
+  } catch (error) {
+    if (isCurrent(current.uid)) setControls(pushError(error));
+  } finally { setBusy(false); }
 });
 
 test.addEventListener("click", async () => {
   const current = settings;
   const user = window.__auth?.currentUser;
   if (!current?.id || current.uid !== user?.uid) return;
-  toggle.disabled = test.disabled = true;
+  setBusy(true);
   status.textContent = "Tesztértesítés küldése…";
   try {
-    const response = await fetch("/.netlify/functions/push-test", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${await user.getIdToken()}` },
-      body: JSON.stringify({ uid: user.uid, id: current.id }),
-      signal: AbortSignal.timeout(12000)
-    });
-    if (!isCurrent(current.uid)) return;
-    if (response.status === 404 || response.status === 410) {
-      await window.__detachPushForSession();
-      setControls("Az eszközt újra kell csatlakoztatni. Kapcsold be a push-értesítéseket.");
-    } else if (response.ok) {
-      status.textContent = "A tesztet elküldtük. Nézd meg az eszközöd értesítéseit.";
-    } else {
-      throw new Error("push test failed");
+    // Reconcile this browser with the server before testing; never detach the other devices.
+    await registerDevice(current);
+    let response, refreshToken = false;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (!isCurrent(current.uid)) return;
+      response = await fetch("/.netlify/functions/push-test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${await user.getIdToken(refreshToken)}` },
+        body: JSON.stringify({ uid: user.uid, id: current.id }),
+        signal: AbortSignal.timeout(12000)
+      });
+      if (!isCurrent(current.uid)) return;
+      if (response.ok || attempt) break;
+      if (response.status === 404 || response.status === 410) {
+        await registerDevice(current, { renew: response.status === 410 });
+      } else if (response.status === 401 || response.status === 403) refreshToken = true;
+      else break;
     }
-  } catch {
-    if (isCurrent(current.uid)) status.textContent = "A teszt most nem küldhető el. Próbáld újra később.";
-  } finally {
-    toggle.disabled = test.disabled = false;
-  }
+    if (response.ok) {
+      status.dataset.state = "test-accepted";
+      status.textContent = "A push-szolgáltató átvette a tesztértesítést. Ha ezen a készüléken nem jelenik meg, ellenőrizd a telefon értesítési beállításait az alábbi útmutató szerint.";
+    } else if (response.status === 401 || response.status === 403) {
+      setControls("A fiók ellenőrzése nem sikerült. Jelentkezz be újra ezen a készüléken, majd küldj új tesztet.");
+    } else if (response.status === 429) {
+      setControls("Túl sok teszt indult. Várj egy percet, majd próbáld újra.");
+    } else {
+      setControls("A tesztet a push-szolgáltató nem vette át. Próbáld az újracsatlakoztatást, majd küldj új tesztet.");
+    }
+  } catch (error) {
+    if (isCurrent(current.uid)) setControls(pushError(error));
+  } finally { setBusy(false); }
 });
 
 for (const input of topicInputs) {
@@ -223,4 +287,6 @@ for (const input of topicInputs) {
 window.addEventListener("notification-settings-open", syncSettings);
 window.addEventListener("app-content-ready", syncSettings);
 window.addEventListener("online", syncSettings);
+window.addEventListener("focus", syncSettings);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) syncSettings(); });
 syncSettings();

@@ -303,3 +303,19 @@ html.dialog-open { overflow:hidden; }
 #pushTopics label,.notif-device { display:flex; align-items:center; gap:8px; padding:6px; }
 #notifModalContent input[type="checkbox"] { width:19px; min-height:19px; margin:2px 0; accent-color:#327f54; }
 .first-reading-hint { margin:12px 0; padding:12px 14px; border-radius:14px; background:#eef5e9; color:#3c6346; text-align:left; font-size:13px; line-height:1.5; }
+
+/* An old reading is retained as history, without claiming a current soil condition. */
+.device-card.measurement-stale .gauge-fill { stroke:#9aafa0 !important; }
+.device-card.measurement-stale .gauge-inner { fill:#37524a; stroke:#506b60; }
+.device-card.measurement-stale .gauge-marker circle { fill:#789486; }
+.device-card.measurement-stale .gauge-caption small { color:#e0e9e1; }
+.device-card.measurement-stale .care-state { background:#fff6e8; border-color:#eedec4; }
+.device-card.measurement-stale .care-state::before { content:'↻'; color:#8d6a32; }
+.device-card.measurement-stale .care-value { color:#765727; }
+.measurement-guidance { order:5; margin:-4px 0 17px; color:#576b5c; font-size:13px; line-height:1.6; }
+.measurement-guidance a { display:inline-block; padding:6px 0; color:#226548; font-weight:650; text-underline-offset:3px; }
+#pushSettings .push-actions { flex-wrap:wrap; }
+#pushSettings #pushRepair { background:#edf5e6; color:#2c6548; border:1px solid #cde0c2; }
+.push-help { margin-top:16px; border-top:1px solid #d5e4ce; padding-top:7px; }
+.push-help summary { padding:12px 0; color:#315d3d; font-size:14px; font-weight:650; cursor:pointer; }
+.push-help p { margin:8px 0; }

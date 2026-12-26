@@ -1,4 +1,4 @@
-const CACHE_NAME = "novenyfigyelo-cache-v20261205-push-badge";
+const CACHE_NAME = "novenyfigyelo-cache-v20261226-push-repair";
 const NOTIFICATION_BADGE = "/notification-badge-128.png";
 const OFFLINE_URL = "/offline.html";
 const NAVIGATION_TIMEOUT_MS = 4000;
@@ -12,9 +12,10 @@ self.addEventListener("install", (event) => {
         OFFLINE_URL,
         "/manifest.json",
         "/styles.css?v=20261112wifi",
-        "/dashboard.css?v=20261204push",
-        "/dashboard.js?v=20261112wifi",
+        "/dashboard.css?v=20261226pushrepair",
+        "/dashboard.js?v=20261226pushrepair",
         "/history-chart.js?v=20261110activation",
+        "/measurement-status.js?v=20261226pushrepair",
         "/pwa-icon-192.png",
         "/pwa-icon-512.png",
         NOTIFICATION_BADGE
